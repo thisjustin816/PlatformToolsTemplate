@@ -35,5 +35,5 @@ function Get-PltfProductStatus {
             & "$($extension.Name)\Get-LocalResourceStatus" -Product $definition.Name
         })
     if ($AsJson) { return ConvertTo-Json -InputObject $status -Depth 5 }
-    $status
+    $status | Write-Output
 }

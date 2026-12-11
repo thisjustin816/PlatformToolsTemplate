@@ -16,130 +16,124 @@ point. Toolchain providers beyond the example and cloud deployment are added in 
 
 - **Product**: a named set of repositories (services and infrastructure) and the components they
   define, declared in `config/products/<product>.psd1`.
-- **Component**: something a product needs at runtime. A service built from a repository, or a
-  resource such as a database, queue or storage account. Components declare what they depend on.
+- **Component**: something a product needs at runtime, with `Kind` `service` (built from a
+  repository by a stack provider) or `resource` (a database, queue or storage account). Components
+  declare what they depend on.
 - **Binding**: how a component is provided in one mode. `local` runs it on the developer's machine:
-  a service from source, a resource as a container or emulator. `cloud` uses an existing instance in
-  a cloud environment and resolves its endpoint and secrets.
-- **Profile**: a choice of binding per component, for example `local` (everything local), `hybrid`
-  (one service from source, everything else from `dev`) or `ci`. A profile can be overridden per run:
-  `Start-PltfProduct -Product shop -Profile hybrid -Local orders`.
+  a service from source, a resource as a container. `cloud` uses an existing instance in a cloud
+  environment and resolves the values it provides, such as an endpoint or a connection string.
+- **Profile**: a choice of binding per component, for example `local` (everything local) or `hybrid`
+  (one service from source, everything else from `dev`). A run can override it:
+  `Start-PltfProduct -Product example -ProfileName hybrid -Local catalog`.
 
 The orchestrator orders components by dependency, starts the local ones, resolves the cloud ones and
-passes each running service the connection values for its dependencies through its environment.
-Values are resolved at start, held in memory and never written to disk.
+passes each local service the values its dependencies provide through its environment. Values are
+resolved at start, held in memory and never written to disk.
 
-## Example product config
+## Product configuration
 
-```powershell
-@{
-    Repositories = @{
-        orders = @{ Url = 'https://example.com/orders.git' }
-        infra  = @{ Url = 'https://example.com/infra.git' }
-    }
-    Components   = @{
-        orders   = @{
-            Repository = 'orders'
-            Stack      = 'command'
-            DependsOn  = @('ordersDb')
-            Bindings   = @{
-                local = @{ Run = 'npm start'; Port = 3000 }
-                cloud = @{ Cloud = 'aws'; Endpoint = @{ Parameter = '/{environment}/orders/url' } }
-            }
-        }
-        ordersDb = @{
-            Kind     = 'postgres'
-            Bindings = @{
-                local = @{ Image = 'postgres:16-alpine' }
-                cloud = @{ Cloud = 'azure'; Secret = @{ Vault = 'kv-{environment}'; Name = 'orders-db' } }
-            }
-            Provides = @('DATABASE_URL')
-        }
-    }
-    Profiles     = @{
-        local  = @{ Default = 'local' }
-        hybrid = @{ Default = 'cloud'; Environment = 'dev'; Local = @('orders') }
-    }
-}
-```
+[config/products/example.psd1](../config/products/example.psd1) is the reference. In short:
+
+- `Repositories` maps names to a `Url` to clone or a `Path` relative to the configuration directory.
+- `Components` hold `Kind`, `Repository` and `Stack` for services, `DependsOn`, and `Bindings`.
+- A local service binding has `Run`, an optional `Port` to wait for, `Environment` and `Provides`.
+- A local resource binding has `Using` (such as `docker`), then what that module reads: for Docker,
+  `Image`, `Port`, `Environment`, `Ready` and `Provides`, where `{host}` and `{port}` are the
+  published loopback address.
+- A cloud binding has `Using` (`aws` or `azure`) and `Provides`. Each value is a literal string or a
+  reference such as `@{ Parameter = '/{environment}/orders/url' }` that the cloud module resolves.
+- `Clouds` holds per-cloud settings, such as an AWS profile or an Azure Key Vault name.
+- `Profiles` hold `Default`, `Environment`, `Local` and `Cloud`.
+- `PassThrough` names further variables copied from the caller into every local service.
+
+Strings can use `{environment}` and `{product}`. An unknown placeholder is an error.
 
 ## Layout
 
 ```text
-init.ps1                        Bootstrap: prerequisites, dependencies, workspace preparation
-build.ps1, test.ps1             Build, analyze and test every module; test.ps1 is the CI entry point
-PlatformTools/                  Entry module: product, build, test and run commands
-PlatformTools.Core/             Config, profile and binding resolution, dependency order, plan/apply
-PlatformTools.Build/            Builds this repository's modules and bootstraps build dependencies
-PlatformTools.Provider.Command/ Example stack provider: runs commands from component config
-PlatformTools.Local.Docker/     Local resource binding: containers for databases, queues, emulators
-PlatformTools.Aws/              AWS binding: SSO sign-in, Parameter Store and Secrets Manager lookups
-PlatformTools.Azure/            Azure binding: Entra sign-in, App Configuration and Key Vault lookups
+init.ps1                        Builds the modules and prepares a product's workspace
+build.ps1                       Installs build dependencies, builds, analyzes and tests every module
+modules/PlatformTools/          Entry module: workspace, build, test and run commands
+modules/PlatformTools.Core/     Configuration, validation, run plans, placeholders, child environments
+modules/PlatformTools.Provider.Command/  Example stack provider: runs commands from the config
+modules/PlatformTools.Local.Docker/      Local resource binding: containers for databases and queues
+modules/PlatformTools.Aws/      AWS binding: session check, Parameter Store and Secrets Manager
+modules/PlatformTools.Azure/    Azure binding: session check, App Configuration and Key Vault
 config/products/example.psd1    Example product: two services and a database, all bindings shown
+examples/                       The example product's services
+tests/                          End-to-end and template identity tests
 template.psd1                   Template identity: module name and command prefix
-tools/Set-TemplateIdentity.ps1  Applies template.psd1 to a copy
-docs/, AGENTS.md, CLAUDE.md     Developer workflow and agent instructions
-.github/workflows/ci.yml        CI through thisjustin816/reusable-workflows
+tools/Set-TemplateIdentity.ps1  Renames the identity throughout a copy
+.github/workflows/ci.yml        Runs build.ps1 on Linux, Windows and macOS
 ```
 
 Each module keeps the `src/Public`, `src/Private` and `tests` layout that `Build-PSModule` from
-PSModuleUtils expects. `build.ps1` calls it once per module.
+PSModuleUtils expects. `build.ps1` builds them in dependency order into `out/`, fails on any analyzer
+finding, then runs each module's tests and the tests in `tests/`.
 
 ## Extension points
 
-Each extension is a module found through its manifest. There is no registry to maintain.
+Each extension is a module found through its manifest's `PrivateData`. There is no registry to
+maintain.
 
-| Kind | Module name | Manifest key | Implements |
+| Kind | Module name | Manifest key | Functions |
 | --- | --- | --- | --- |
-| Stack provider | `PlatformTools.Provider.<Name>` | `PlatformToolsProvider.Stack` | build, test, run a service from source |
-| Local binding | `PlatformTools.Local.<Name>` | `PlatformToolsLocal.Kinds` | start, check, stop a local resource |
-| Cloud binding | `PlatformTools.<Cloud>` | `PlatformToolsCloud.Name` | sign in, resolve endpoint and secret values |
+| Stack provider | `PlatformTools.Provider.<Name>` | `PlatformToolsProvider.Stack` | `Invoke-ProviderBuild`, `Invoke-ProviderTest`, `Get-ProviderRunCommand` |
+| Local binding | `PlatformTools.Local.<Name>` | `PlatformToolsLocal.Name` | `Start-LocalResource`, `Get-LocalResourceStatus`, `Stop-LocalResource` |
+| Cloud binding | `PlatformTools.<Cloud>` | `PlatformToolsCloud.Name` | `Assert-CloudSession`, `Resolve-CloudValue` |
 
-Each kind has a short fixed set of functions, called module-qualified, so modules of the same kind
-share function names. Adding a stack, emulator or cloud means adding one module.
+Modules of the same kind share function names and are called module-qualified. Adding a stack,
+emulator or cloud means adding one module.
+
+A stack provider describes the run command; the entry module starts it, gives it its environment,
+streams its output and stops it. That keeps process handling in one place.
 
 The cloud modules resolve existing resources only. Provisioning stays with each product's
 infrastructure repository and its own review process, because teams run Terraform in different ways
 and Terraform already owns state, locking and plan review. Infrastructure publishes the endpoints
 and secret names that services need to the cloud's parameter or configuration store, and cloud
-bindings read them from there. The template never reads Terraform state. A local-only step, such as
-preparing an emulator, is a Command step like any other.
-
-Local bindings use Docker. A copy that needs an emulator installed directly adds a local binding
-module for it.
+bindings read them from there. The template never reads Terraform state. Cloud modules call the
+`aws` and `az` CLIs, so they need no PowerShell cloud modules and sign-in stays with the CLI.
 
 ## Commands
 
-The entry module exposes verbs: `Initialize-PltfWorkspace`, `Invoke-PltfBuild`, `Invoke-PltfTest`,
-`Start-PltfProduct`, `Get-PltfProductStatus`, `Stop-PltfProduct`. Every command:
+The entry module exports `Initialize-PltfWorkspace`, `Invoke-PltfBuild`, `Invoke-PltfTest`,
+`Start-PltfProduct`, `Get-PltfProductStatus` and `Stop-PltfProduct`.
 
-- supports `-WhatIf` and returns the plan it would run, so agents preview before acting;
-- returns objects, with `-AsJson` for agents and CI;
-- runs native tools through `Invoke-NativeCommand` from JBUtils, with an exact child environment.
+- Commands that change something support `-WhatIf`. `Start-PltfProduct -WhatIf` returns the run plan,
+  with `-AsJson` for agents and CI.
+- Commands return objects. Service output and progress go to the information stream.
+- Native tools run through `Invoke-NativeCommand` and `Invoke-NativeProtocol` from JBUtils. A local
+  service gets an exact environment: the operating system variables it needs, `PassThrough` names and
+  its dependency values. Other variables in the caller, such as credentials, stay out.
+- `Start-PltfProduct` runs until Ctrl-C, cancellation or a service exit, then stops its services and
+  removes the containers it started. `-KeepResources` leaves containers for the next run, and
+  `Stop-PltfProduct` removes them.
 
-## Command prefix
+## Identity
 
-Function files use plain nouns (`Invoke-Build`). Each manifest sets `DefaultCommandPrefix` from
-`template.psd1`, so the exported command is `Invoke-PltfBuild` with the default `Pt` prefix. Changing
-the prefix is a one-value edit followed by `tools/Set-TemplateIdentity.ps1`, which also renames the
-`PlatformTools` module prefix in paths, manifests and docs. Calls between modules use the prefixed
-names, and the same script rewrites them.
+`template.psd1` holds the module name (`PlatformTools`) and the command noun prefix (`Pltf`). Source
+uses them literally, so the code reads as it runs. `tools/Set-TemplateIdentity.ps1 -Name ContosoTools
+-Prefix Cto` rewrites both in file contents and names, including the upper- and lower-case forms of
+the name used in environment variables and labels, then records the new identity. It can run again
+later.
 
 ## Dependencies
 
-- JBUtils: native command execution, environment isolation, module installation.
+- JBUtils: native command execution and environment isolation.
 - PSModuleUtils: module build, analyzer and test runs.
-- reusable-workflows: the PowerShell CI workflow.
-- AWS.Tools and Az modules, installed only when a product uses that cloud.
+- Pester for tests, Docker for local resources, and the `aws` or `az` CLI when a product uses that
+  cloud.
 
 ## Testing
 
-Unit tests cover config, profile resolution and dependency order on every platform. CI runs the
-example product's `local` profile end to end with the Command provider and a Docker database. Cloud
-modules are tested against mocked cloud commands; live checks are host-integration tests a copy runs
-against its own accounts.
+Module tests cover configuration, run plans, placeholders, environments and each extension, with
+cloud and Docker CLI calls mocked. The end-to-end test runs the example product's `local` profile
+with the Command provider and a Docker database, and skips when Docker is unavailable. CI runs every
+test on Linux, Windows and macOS; only the Linux runner has Docker. Live cloud checks are left to
+each copy, against its own accounts.
 
 ## Not in scope
 
-Cloud deployment and image publishing, toolchain providers beyond the example, managed background
-runs and a product catalog service. Each is added in a copy when a team needs it.
+Cloud deployment and image publishing, toolchain providers beyond the example, background runs and a
+product catalog service. Each is added in a copy when a team needs it.

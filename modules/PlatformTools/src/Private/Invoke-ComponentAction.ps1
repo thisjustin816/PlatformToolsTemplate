@@ -3,7 +3,7 @@
 Runs a build or test action on service components through their stack providers.
 #>
 function Invoke-ComponentAction {
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess)]
     [OutputType([PSCustomObject])]
     param(
         [Parameter(Mandatory)]
@@ -16,10 +16,7 @@ function Invoke-ComponentAction {
 
         [String[]]$Component,
 
-        [String]$WorkspaceRoot,
-
-        [Parameter(Mandatory)]
-        [Management.Automation.PSCmdlet]$Caller
+        [String]$WorkspaceRoot
     )
 
     $services = @($Product.Components.GetEnumerator() |
@@ -28,10 +25,13 @@ function Invoke-ComponentAction {
             Sort-Object)
     $targets = if ($Component) { $Component } else { $services }
     foreach ($name in $targets) {
-        if ($name -notin $services) { throw "Component '$name' is not a service of product '$($Product.Name)'." }
+        if ($name -notin $services) {
+            throw "Component '$name' is not a service of product '$($Product.Name)'."
+        }
         $definition = $Product.Components[$name]
         $directory = Resolve-ComponentDirectory -Product $Product -WorkspaceRoot $WorkspaceRoot -Component $name
-        if (-not $Caller.ShouldProcess($directory, "$Action $name with the $($definition.Stack) provider")) { continue }
+        $operation = "$Action $name with the $($definition.Stack) provider"
+        if (-not $PSCmdlet.ShouldProcess($directory, $operation)) { continue }
 
         $provider = Find-PltfExtension -Kind Provider -Name $definition.Stack
         $timer = [Diagnostics.Stopwatch]::StartNew()

@@ -66,9 +66,9 @@ try {
         $source = Join-Path $modules[$name].Directory 'src'
         Build-PSModule -Name $name -SourceDirectory $source -OutputDirectory $outputDirectory
         $findings = @(Invoke-PSModuleAnalyzer -SourceDirectory $source -TargetVersion 7.0)
-        if ($findings | Where-Object Severity -EQ 'Error') {
-            $findings | Format-Table -AutoSize | Out-String | Write-Host
-            throw "Analyzer errors in $name."
+        if ($findings) {
+            $findings | Format-Table -Property RuleName, ScriptName, Line, Message -AutoSize -Wrap | Out-String | Write-Host
+            throw "Analyzer findings in $name."
         }
     }
     if (-not $SkipTests) {

@@ -18,7 +18,7 @@ Expand-PltfText -InputObject '/{environment}/orders/url' -Values @{ environment 
 #>
 function Expand-PltfText {
     [CmdletBinding()]
-    [OutputType([Object])]
+    [OutputType([String], [Collections.Specialized.OrderedDictionary], [Object[]])]
     param(
         [Parameter(Mandatory)]
         [AllowNull()]

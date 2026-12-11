@@ -25,7 +25,11 @@ function Invoke-AzureCli {
         'AZURE_CONFIG_DIR', 'AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_FEDERATED_TOKEN_FILE',
         'AZURE_CORE_COLLECT_TELEMETRY', 'REQUESTS_CA_BUNDLE', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY'
     )
-    $output = Invoke-NativeProtocol -FilePath 'az' -ArgumentList $arguments -WorkingDirectory ([IO.Path]::GetTempPath()) `
-        -Environment $environment -InputText ''
+    $output = Invoke-NativeProtocol `
+        -FilePath 'az' `
+        -ArgumentList $arguments `
+        -WorkingDirectory ([IO.Path]::GetTempPath()) `
+        -Environment $environment `
+        -InputText ''
     $output.Trim()
 }

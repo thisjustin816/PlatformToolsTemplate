@@ -19,6 +19,10 @@ Directory the component runs in.
 Get-ProviderRunCommand -Component $definition -Binding @{ Run = @('npm', 'start') } -WorkingDirectory ./orders
 #>
 function Get-ProviderRunCommand {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute(
+        'PSReviewUnusedParameter', 'Component',
+        Justification = 'Every provider takes the component; this one needs only the binding.'
+    )]
     [CmdletBinding()]
     [OutputType([PSCustomObject])]
     param(

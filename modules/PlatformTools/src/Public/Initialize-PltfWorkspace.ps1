@@ -33,7 +33,8 @@ function Initialize-PltfWorkspace {
 
     $definition = Get-PltfProduct -Name $Product -ConfigRoot $ConfigRoot
     foreach ($repository in $definition.Repositories.GetEnumerator() | Sort-Object -Property Key) {
-        $directory = Resolve-ComponentDirectory -Product $definition -WorkspaceRoot $WorkspaceRoot -Repository $repository.Key
+        $directory = Resolve-ComponentDirectory `
+            -Product $definition -WorkspaceRoot $WorkspaceRoot -Repository $repository.Key
         $status = if (Test-Path -LiteralPath $directory -PathType Container) { 'Present' }
         elseif ($repository.Value.Path) { 'Missing' }
         elseif ($PSCmdlet.ShouldProcess($directory, "Clone $($repository.Value.Url)")) {

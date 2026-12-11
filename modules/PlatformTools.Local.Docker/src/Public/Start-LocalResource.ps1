@@ -44,11 +44,14 @@ function Start-LocalResource {
         [Int32]$TimeoutSeconds = 60
     )
 
-    if (-not $Binding.Image -or -not $Binding.Port) { throw "Component '$Component' needs Image and Port in its docker binding." }
+    if (-not $Binding.Image -or -not $Binding.Port) {
+        throw "Component '$Component' needs Image and Port in its docker binding."
+    }
     $name = Get-ContainerName -Product $Product -Component $Component
     $existing = @(Invoke-Docker -ArgumentList @('ps', '--all', '--filter', "name=^/$name$", '--format', '{{.State}}'))
     if ($existing -and $existing[0] -ne 'running') {
-        $null = Invoke-Docker -ArgumentList @('rm', '--force', $name) -FailureMessage "Removing stopped container '$name' failed."
+        $null = Invoke-Docker -ArgumentList @('rm', '--force', $name) `
+            -FailureMessage "Removing stopped container '$name' failed."
     }
     if (-not $existing -or $existing[0] -ne 'running') {
         $arguments = [Collections.Generic.List[String]]::new()
@@ -57,7 +60,9 @@ function Start-LocalResource {
                 '--label', "platformtools.product=$Product", '--label', "platformtools.component=$Component",
                 '--publish', "127.0.0.1::$($Binding.Port)"
             ))
-        foreach ($variable in @(($Binding.Environment ?? @{}).Keys)) { $arguments.AddRange([String[]]@('--env', $variable)) }
+        foreach ($variable in @(($Binding.Environment ?? @{}).Keys)) {
+            $arguments.AddRange([String[]]@('--env', $variable))
+        }
         $arguments.Add([String]$Binding.Image)
         foreach ($argument in @($Binding.Command)) { if ($argument) { $arguments.Add([String]$argument) } }
         $null = Invoke-Docker -ArgumentList $arguments -Environment $Binding.Environment `
@@ -74,7 +79,8 @@ function Start-LocalResource {
     while ($true) {
         $ready = try {
             if ($Binding.Ready) {
-                $null = Invoke-Docker -ArgumentList (@('exec', $name) + @($Binding.Ready | ForEach-Object { [String]$_ }))
+                $readyCommand = @($Binding.Ready | ForEach-Object { [String]$_ })
+                $null = Invoke-Docker -ArgumentList (@('exec', $name) + $readyCommand)
                 $true
             }
             else {
@@ -84,12 +90,15 @@ function Start-LocalResource {
         }
         catch { $false }
         if ($ready) { break }
-        if ([DateTime]::UtcNow -ge $deadline) { throw "Container '$name' was not ready within $TimeoutSeconds seconds." }
+        if ([DateTime]::UtcNow -ge $deadline) {
+            throw "Container '$name' was not ready within $TimeoutSeconds seconds."
+        }
         Start-Sleep -Milliseconds 500
     }
 
     $values = @{}
-    $expanded = Expand-PltfText -InputObject ($Binding.Provides ?? @{}) -Values @{ host = '127.0.0.1'; port = $hostPort }
+    $placeholders = @{ host = '127.0.0.1'; port = $hostPort }
+    $expanded = Expand-PltfText -InputObject ($Binding.Provides ?? @{}) -Values $placeholders
     foreach ($entry in $expanded.GetEnumerator()) { $values[$entry.Key] = $entry.Value }
     $values
 }

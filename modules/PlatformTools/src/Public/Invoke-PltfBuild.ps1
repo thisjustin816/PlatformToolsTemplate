@@ -18,6 +18,10 @@ Configuration directory that holds products/.
 Invoke-PltfBuild -Product example -Component orders
 #>
 function Invoke-PltfBuild {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute(
+        'PSShouldProcess', '',
+        Justification = 'Invoke-ComponentAction confirms each service and inherits WhatIf and Confirm.'
+    )]
     [CmdletBinding(SupportsShouldProcess)]
     [OutputType([PSCustomObject])]
     param(
@@ -32,5 +36,5 @@ function Invoke-PltfBuild {
     )
 
     $definition = Get-PltfProduct -Name $Product -ConfigRoot $ConfigRoot
-    Invoke-ComponentAction -Action Build -Product $definition -Component $Component -WorkspaceRoot $WorkspaceRoot -Caller $PSCmdlet
+    Invoke-ComponentAction -Action Build -Product $definition -Component $Component -WorkspaceRoot $WorkspaceRoot
 }

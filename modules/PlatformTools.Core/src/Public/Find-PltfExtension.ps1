@@ -45,7 +45,8 @@ function Find-PltfExtension {
             Group-Object -Property Name |
             ForEach-Object { $_.Group | Sort-Object -Property Version -Descending | Select-Object -First 1 })
     if ($matched.Count -eq 0) {
-        throw "No module handles $($Kind.ToLowerInvariant()) '$Name'. Add a module that declares $key.$property = '$Name'."
+        $kindName = $Kind.ToLowerInvariant()
+        throw "No module handles $kindName '$Name'. Add a module that declares $key.$property = '$Name'."
     }
     if ($matched.Count -gt 1) {
         throw "Several modules handle $($Kind.ToLowerInvariant()) '$Name': $($matched.Name -join ', ')."

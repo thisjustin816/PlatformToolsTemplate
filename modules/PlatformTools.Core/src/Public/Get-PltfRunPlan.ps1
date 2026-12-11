@@ -57,7 +57,9 @@ function Get-PltfRunPlan {
             $runProfile = @{ Default = 'local' }
         }
         foreach ($componentName in $Local + $Cloud) {
-            if (-not $Product.Components.Contains($componentName)) { throw "Component '$componentName' is not defined." }
+            if (-not $Product.Components.Contains($componentName)) {
+                throw "Component '$componentName' is not defined."
+            }
         }
         $conflict = @($Local | Where-Object { $_ -in $Cloud })
         if ($conflict) { throw "Components cannot be both local and cloud: $($conflict -join ', ')." }

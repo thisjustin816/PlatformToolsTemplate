@@ -34,16 +34,17 @@ function Get-ComponentOrder {
 
     $ordered = [Collections.Generic.List[String]]::new()
     while ($ordered.Count -lt $selected.Count) {
-        $ready = @($selected | Sort-Object | Where-Object {
-                $componentName = $_
-                $componentName -notin $ordered -and -not (@($Components[$componentName].DependsOn) |
-                        Where-Object { $_ -and $_ -notin $ordered })
-            })
-        if (-not $ready) {
+        $ready = [Collections.Generic.List[String]]::new()
+        foreach ($componentName in $selected | Sort-Object) {
+            if ($componentName -in $ordered) { continue }
+            $waiting = @($Components[$componentName].DependsOn | Where-Object { $_ -and $_ -notin $ordered })
+            if (-not $waiting) { $ready.Add($componentName) }
+        }
+        if ($ready.Count -eq 0) {
             $remaining = @($selected | Where-Object { $_ -notin $ordered }) -join ', '
             throw "Components depend on each other in a cycle: $remaining."
         }
-        $ordered.AddRange([String[]]$ready)
+        $ordered.AddRange($ready)
     }
     $ordered.ToArray()
 }

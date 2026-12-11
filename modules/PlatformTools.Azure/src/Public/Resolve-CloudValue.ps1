@@ -31,7 +31,10 @@ function Resolve-CloudValue {
         $store = $Reference.Store ?? $Settings.AppConfiguration
         if (-not $store) { throw 'An Azure Setting reference needs Store or the AppConfiguration setting.' }
         "setting '$($Reference.Setting)' in '$store'"
-        , @('appconfig', 'kv', 'show', '--name', $store, '--key', $Reference.Setting, '--auth-mode', 'login', '--query', 'value')
+        , @(
+            'appconfig', 'kv', 'show', '--name', $store, '--key', $Reference.Setting,
+            '--auth-mode', 'login', '--query', 'value'
+        )
     }
     elseif ($Reference.Secret) {
         $vault = $Reference.Vault ?? $Settings.KeyVault

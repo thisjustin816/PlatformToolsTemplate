@@ -27,7 +27,11 @@ function Invoke-AwsCli {
         'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'AWS_ROLE_ARN',
         'AWS_WEB_IDENTITY_TOKEN_FILE', 'AWS_CA_BUNDLE', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY'
     )
-    $output = Invoke-NativeProtocol -FilePath 'aws' -ArgumentList $arguments -WorkingDirectory ([IO.Path]::GetTempPath()) `
-        -Environment $environment -InputText ''
+    $output = Invoke-NativeProtocol `
+        -FilePath 'aws' `
+        -ArgumentList $arguments `
+        -WorkingDirectory ([IO.Path]::GetTempPath()) `
+        -Environment $environment `
+        -InputText ''
     $output.Trim()
 }

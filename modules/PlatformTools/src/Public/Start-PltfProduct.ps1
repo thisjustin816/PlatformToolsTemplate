@@ -90,7 +90,8 @@ function Start-PltfProduct {
     $summary = ($plan | ForEach-Object { "$($_.Component) ($($_.Mode))" }) -join ', '
     if (-not $PSCmdlet.ShouldProcess($definition.Name, "Start $summary")) {
         if ($AsJson) { return ConvertTo-Json -InputObject $plan -Depth 10 }
-        return $plan
+        $plan | Write-Output
+        return
     }
 
     $provided = @{}
@@ -102,8 +103,9 @@ function Start-PltfProduct {
         foreach ($step in $plan) {
             $context = @{ product = $definition.Name; environment = $step.Environment }
             if ($step.Mode -eq 'cloud') {
-                $provided[$step.Component] = Resolve-CloudProvide -Product $definition -Step $step -Context $context -Sessions $sessions
-                Write-Information -MessageData "Using $($step.Component) from $($step.Environment) through $($step.Using)." -InformationAction Continue
+                $provided[$step.Component] = Resolve-CloudProvide `
+                    -Product $definition -Step $step -Context $context -Sessions $sessions
+                Write-RunMessage "Using $($step.Component) from $($step.Environment) through $($step.Using)."
                 continue
             }
 
@@ -112,7 +114,7 @@ function Start-PltfProduct {
                 $resources.Add([PSCustomObject]@{ Module = $extension.Name; Component = $step.Component })
                 $provided[$step.Component] = & "$($extension.Name)\Start-LocalResource" `
                     -Product $definition.Name -Component $step.Component -Binding $step.Binding
-                Write-Information -MessageData "Started $($step.Component) through $($step.Using)." -InformationAction Continue
+                Write-RunMessage "Started $($step.Component) through $($step.Using)."
                 continue
             }
 
@@ -120,22 +122,36 @@ function Start-PltfProduct {
             foreach ($dependency in $step.DependsOn) {
                 foreach ($entry in $provided[$dependency].GetEnumerator()) { $inputs[$entry.Key] = $entry.Value }
             }
-            foreach ($entry in (Expand-PltfText -InputObject ($step.Binding.Environment ?? @{}) -Values $context).GetEnumerator()) {
+            $bindingEnvironment = Expand-PltfText -InputObject ($step.Binding.Environment ?? @{}) -Values $context
+            foreach ($entry in $bindingEnvironment.GetEnumerator()) {
                 $inputs[$entry.Key] = $entry.Value
             }
             $provider = Find-PltfExtension -Kind Provider -Name $step.Using
-            $directory = Resolve-ComponentDirectory -Product $definition -WorkspaceRoot $WorkspaceRoot -Component $step.Component
+            $directory = Resolve-ComponentDirectory `
+                -Product $definition -WorkspaceRoot $WorkspaceRoot -Component $step.Component
             $command = & "$($provider.Name)\Get-ProviderRunCommand" `
                 -Component $definition.Components[$step.Component] -Binding $step.Binding -WorkingDirectory $directory
+            $runCommand = $command
+            $runEnvironment = New-PltfEnvironment -Values $inputs -PassThrough $definition.PassThrough
+            $runToken = $stop.Token
             $job = Start-ThreadJob -Name $step.Component -ScriptBlock {
-                param($FilePath, $ArgumentList, $Directory, $Environment, $Token)
                 Import-Module -Name JBUtils -MinimumVersion 1.12.1 -ErrorAction Stop
-                Invoke-NativeCommand -FilePath $FilePath -ArgumentList $ArgumentList -WorkingDirectory $Directory `
-                    -ExactEnvironment $Environment -CancellationToken $Token -FailureMessage "'$FilePath' stopped."
-            } -ArgumentList @(
-                $command.FilePath, $command.ArgumentList, $command.WorkingDirectory
-                (New-PltfEnvironment -Values $inputs -PassThrough $definition.PassThrough), $stop.Token
-            )
+                $token = $using:runToken
+                $run = $using:runCommand
+                try {
+                    Invoke-NativeCommand `
+                        -FilePath $run.FilePath `
+                        -ArgumentList $run.ArgumentList `
+                        -WorkingDirectory $run.WorkingDirectory `
+                        -ExactEnvironment $using:runEnvironment `
+                        -CancellationToken $token `
+                        -FailureMessage "'$($run.FilePath)' stopped."
+                }
+                catch {
+                    # Cancellation is how every run ends, so only an exit before it is a failure.
+                    if (-not $token.IsCancellationRequested) { throw }
+                }
+            }
             $service = @{ Name = $step.Component; Job = $job; Buffer = [Text.StringBuilder]::new() }
             $services.Add($service)
             if ($step.Binding.Port) {
@@ -143,10 +159,10 @@ function Start-PltfProduct {
                 $context.port = $step.Binding.Port
             }
             $provided[$step.Component] = Expand-PltfText -InputObject ($step.Binding.Provides ?? @{}) -Values $context
-            Write-Information -MessageData "Started $($step.Component) through $($step.Using)." -InformationAction Continue
+            Write-RunMessage "Started $($step.Component) through $($step.Using)."
         }
 
-        Write-Information -MessageData 'Running. Press Ctrl-C to stop.' -InformationAction Continue
+        Write-RunMessage 'Running. Press Ctrl-C to stop.'
         while (-not $stop.IsCancellationRequested) {
             foreach ($service in $services) {
                 Write-ServiceOutput -Service $service
@@ -168,7 +184,8 @@ function Start-PltfProduct {
             for ($index = $resources.Count - 1; $index -ge 0; $index--) {
                 $resource = $resources[$index]
                 try {
-                    & "$($resource.Module)\Stop-LocalResource" -Product $definition.Name -Component $resource.Component -Confirm:$false
+                    & "$($resource.Module)\Stop-LocalResource" `
+                        -Product $definition.Name -Component $resource.Component -Confirm:$false
                 }
                 catch {
                     $failure = $_

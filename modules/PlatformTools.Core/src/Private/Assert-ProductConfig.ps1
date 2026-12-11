@@ -76,6 +76,7 @@ function Assert-ProductConfig {
     }
 
     if ($problems.Count) {
-        throw ("Product '$Name' configuration is invalid:" + [Environment]::NewLine + ($problems -join [Environment]::NewLine))
+        $lines = @("Product '$Name' configuration is invalid:") + $problems
+        throw ($lines -join [Environment]::NewLine)
     }
 }
