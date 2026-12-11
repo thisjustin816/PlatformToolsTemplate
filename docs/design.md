@@ -23,7 +23,7 @@ point. Toolchain providers beyond the example and cloud deployment are added in 
   a cloud environment and resolves its endpoint and secrets.
 - **Profile**: a choice of binding per component, for example `local` (everything local), `hybrid`
   (one service from source, everything else from `dev`) or `ci`. A profile can be overridden per run:
-  `Start-PtProduct -Product shop -Profile hybrid -Local orders`.
+  `Start-PltfProduct -Product shop -Profile hybrid -Local orders`.
 
 The orchestrator orders components by dependency, starts the local ones, resolves the cloud ones and
 passes each running service the connection values for its dependencies through its environment.
@@ -110,8 +110,8 @@ module for it.
 
 ## Commands
 
-The entry module exposes verbs: `Initialize-PtWorkspace`, `Invoke-PtBuild`, `Invoke-PtTest`,
-`Start-PtProduct`, `Get-PtProductStatus`, `Stop-PtProduct`. Every command:
+The entry module exposes verbs: `Initialize-PltfWorkspace`, `Invoke-PltfBuild`, `Invoke-PltfTest`,
+`Start-PltfProduct`, `Get-PltfProductStatus`, `Stop-PltfProduct`. Every command:
 
 - supports `-WhatIf` and returns the plan it would run, so agents preview before acting;
 - returns objects, with `-AsJson` for agents and CI;
@@ -120,7 +120,7 @@ The entry module exposes verbs: `Initialize-PtWorkspace`, `Invoke-PtBuild`, `Inv
 ## Command prefix
 
 Function files use plain nouns (`Invoke-Build`). Each manifest sets `DefaultCommandPrefix` from
-`template.psd1`, so the exported command is `Invoke-PtBuild` with the default `Pt` prefix. Changing
+`template.psd1`, so the exported command is `Invoke-PltfBuild` with the default `Pt` prefix. Changing
 the prefix is a one-value edit followed by `tools/Set-TemplateIdentity.ps1`, which also renames the
 `PlatformTools` module prefix in paths, manifests and docs. Calls between modules use the prefixed
 names, and the same script rewrites them.
