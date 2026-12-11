@@ -1,8 +1,9 @@
 BeforeDiscovery {
+    # The example database is a Linux image, so Docker in Windows-container mode cannot run it.
     $dockerReady = [Boolean](Get-Command -Name docker -ErrorAction Ignore)
     if ($dockerReady) {
-        $null = & docker info --format '{{.OSType}}' 2>&1
-        $dockerReady = $LASTEXITCODE -eq 0
+        $osType = & docker info --format '{{.OSType}}' 2>$null
+        $dockerReady = $LASTEXITCODE -eq 0 -and $osType -eq 'linux'
     }
 }
 
