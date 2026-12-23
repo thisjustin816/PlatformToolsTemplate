@@ -55,6 +55,7 @@ Remove-Item -LiteralPath $fingerprintPath -Force -ErrorAction Ignore
 $dependencies = @(
     @{ Name = 'JBUtils'; Version = '[1.15.0,2.0)' }
     @{ Name = 'PSModuleUtils'; Version = '[5.1.0,6.0)' }
+    @{ Name = 'PwshSpectreConsole'; Version = '[2.6.3,3.0)' }
     @{ Name = 'Pester'; Version = '[5.6.0,7.0)' }
 )
 foreach ($dependency in $dependencies) {

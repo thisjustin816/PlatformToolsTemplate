@@ -136,12 +136,16 @@ The host is identified by its process ID and start time, so a record left by a c
 `exited`. `Stop-PltfProduct` stops the host with everything it started, then removes the product's local
 resources.
 
-The menu draws on the terminal's alternate screen. `Format-MenuFrame` turns a view into rows that fit the
-window, and `Get-FrameUpdate` rewrites only the rows that changed. Both are plain functions of their
-input, which is how the tests cover them. Colors come from the terminal's palette, and `NO_COLOR` turns
-them off. Status is read by a thread job, so a slow Docker never blocks a key. Actions run in their own
-process with their output in a log. Where the terminal cannot redraw in place, the same choices are
-offered as numbered prompts.
+The menu draws on the terminal's alternate screen. `Format-MenuFrame` lays out a view with
+[PwshSpectreConsole](https://pwshspectreconsole.com) and returns rows that fit the window, and
+`Get-FrameUpdate` writes only the rows that changed, because Spectre Console's live display writes them
+all. Both are plain functions of their input, which is how the tests cover them. Set the menu's
+`PrimaryColor` and `SecondaryColor` in `PrivateData.PlatformToolsMenu` of `PlatformTools.psd1`; when they
+are empty it uses PwshSpectreConsole's defaults. `NO_COLOR` turns colors off.
+
+Status is read by a thread job, so a slow Docker never blocks a key. Actions run in their own process
+with their output in a log. Where the terminal cannot redraw in place, the same choices are offered as
+numbered prompts.
 
 ## Setup checks
 
@@ -160,6 +164,7 @@ later.
 ## Dependencies
 
 - JBUtils: native command execution, environment isolation and detached processes.
+- PwshSpectreConsole: menu layout and colors. Only the menu loads it.
 - PSModuleUtils: module build, analyzer and test runs.
 - Pester for tests, Docker for local resources, and the `aws` or `az` CLI when a product uses that
   cloud.

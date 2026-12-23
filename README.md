@@ -17,7 +17,8 @@ See [docs/design.md](docs/design.md) for the model and extension points.
 - Docker, for local resources
 - The `aws` or `az` CLI, for products that use that cloud
 
-`build.ps1` installs JBUtils, PSModuleUtils and Pester for the current user when they are missing.
+`build.ps1` installs JBUtils, PSModuleUtils, PwshSpectreConsole and Pester for the current user when they
+are missing.
 
 ## Use the template
 
@@ -30,6 +31,8 @@ See [docs/design.md](docs/design.md) for the model and extension points.
 
 3. Replace `config/products/example.psd1` and `examples/` with your products.
 4. Add stack providers for your toolchains next to `PlatformTools.Provider.Command`.
+5. To give the menu your colors, set `PrimaryColor` and `SecondaryColor` in
+   `modules/PlatformTools/src/PlatformTools.psd1`.
 
 ## Try the example
 
@@ -39,8 +42,9 @@ Start-PltfProduct -Product example
 ```
 
 `init.ps1` also reports whether this machine has what the product needs. `Start-PltfProduct` starts a
-Postgres container and the two example services, then streams their output until Ctrl-C. `http://127.0.0.1:3101/` reports what the orders service received from its
-dependencies. Stopping removes the container.
+Postgres container and the two example services, then streams their output until Ctrl-C.
+`http://127.0.0.1:3101/` reports what the orders service received from its dependencies. Stopping removes
+the container.
 
 Or open the menu, which starts services in the background, shows their state and logs, and runs builds
 and tests:

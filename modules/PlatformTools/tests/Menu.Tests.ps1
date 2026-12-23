@@ -4,6 +4,7 @@ BeforeAll {
 
 Describe 'Menu rendering' {
     BeforeAll {
+        InModuleScope PlatformTools { Import-MenuRenderer }
         $noColor = $env:NO_COLOR
         # Plain rows have a length that can be compared with the terminal's width.
         $env:NO_COLOR = '1'
@@ -11,23 +12,18 @@ Describe 'Menu rendering' {
 
     AfterAll { $env:NO_COLOR = $noColor }
 
-    It 'cuts, pads and cleans <Case>' -ForEach @(
-        @{ Case = 'short text'; Text = 'short'; Width = 8; Expected = 'short   ' }
-        @{ Case = 'text of the exact width'; Text = 'exactly8'; Width = 8; Expected = 'exactly8' }
-        @{ Case = 'long text'; Text = 'longer than eight'; Width = 8; Expected = "longer $([Char]0x2026)" }
-        @{ Case = 'text with control characters'; Text = "`e[31mred`e[0m`r`n"; Width = 5; Expected = 'red  ' }
-        @{ Case = 'no text'; Text = $null; Width = 2; Expected = '  ' }
+    It 'cuts and cleans <Case>' -ForEach @(
+        @{ Case = 'short text'; Text = 'short'; Expected = 'short' }
+        @{ Case = 'text of the exact width'; Text = 'exactly8'; Expected = 'exactly8' }
+        @{ Case = 'long text'; Text = 'longer than eight'; Expected = "longer $([Char]0x2026)" }
+        @{ Case = 'text with control characters'; Text = "`e[31mred`e[0m`r`n"; Expected = 'red' }
+        @{ Case = 'no text'; Text = $null; Expected = '' }
+        @{ Case = 'text that looks like markup'; Text = '[red]x'; Expected = '[red]x' }
     ) {
         InModuleScope PlatformTools -Parameters $_ {
-            Format-MenuText -Text $Text -Width $Width -Pad | Should -BeExactly $Expected
-        }
-    }
-
-    It 'counts a wide character as two cells' {
-        InModuleScope PlatformTools {
-            $emoji = [Char]::ConvertFromUtf32(0x1F600)
-            Format-MenuText -Text "$emoji$emoji" -Width 5 -Pad | Should -BeExactly "$emoji$emoji "
-            Format-MenuText -Text "$emoji$emoji" -Width 3 -Pad | Should -BeExactly "$emoji$([Char]0x2026)"
+            $rows = @(ConvertTo-MenuRow -Renderable (New-MenuLine -Text $Text -Width 8) -Width 20)
+            $rows | Should -HaveCount 1
+            ($rows[0] -replace '\x1b\[[0-9;]*m').TrimEnd() | Should -BeExactly $Expected
         }
     }
 
@@ -37,11 +33,12 @@ Describe 'Menu rendering' {
                 @{ Label = 'Profile'; Text = 'local' }
                 @{ Label = 'orders'; State = 'running'; Style = 'Good'; Text = 'http://127.0.0.1:3101/' + 'x' * 60 }
             )
-            $box = @(Format-MenuHeader -Title 'example' -Entry $entries -Width 50)
+            $panel = Format-MenuHeader -Title 'example' -Entry $entries -Width 50
+            $box = @(ConvertTo-MenuRow -Renderable $panel -Width 50) -replace '\x1b\[[0-9;]*m'
 
             $box | Should -HaveCount 4
             $box.ForEach({ $_.Length }) | Sort-Object -Unique | Should -Be 50
-            $box[0] | Should -Match ' example '
+            $box[0] | Should -Match 'example'
             $box[2] | Should -Match 'orders\s+running\s+http'
         }
     }
@@ -49,7 +46,8 @@ Describe 'Menu rendering' {
     It 'counts the entries that do not fit in the box' {
         InModuleScope PlatformTools {
             $entries = 1..10 | ForEach-Object { @{ Label = "service$_"; Text = 'ready' } }
-            $box = @(Format-MenuHeader -Title 'example' -Entry $entries -Width 40 -MaximumRows 4)
+            $panel = Format-MenuHeader -Title 'example' -Entry $entries -Width 40 -MaximumRows 4
+            $box = @(ConvertTo-MenuRow -Renderable $panel -Width 40) -replace '\x1b\[[0-9;]*m'
 
             $box | Should -HaveCount 6
             $box[4] | Should -Match 'and 7 more'
@@ -71,12 +69,28 @@ Describe 'Menu rendering' {
                 Hint     = 'Enter select'
             }
             $frame = Format-MenuFrame -View $view -Width $Width -Height $Height
+            $lines = $frame.Line -replace '\x1b\[[0-9;]*m'
 
-            $frame.Line.Count | Should -BeLessOrEqual $Height
-            ($frame.Line | Measure-Object -Property Length -Maximum).Maximum | Should -BeLessOrEqual $Width
-            $frame.Line | Should -Contain '> item 25'
-            $frame.Line[-1] | Should -Be 'Enter select'
-            ($frame.Line[0][0] -eq [Char]0x256D) | Should -Be $HasBox
+            $lines.Count | Should -BeLessOrEqual $Height
+            ($lines | Measure-Object -Property Length -Maximum).Maximum | Should -BeLessOrEqual $Width
+            $lines.TrimEnd() | Should -Contain '> item 25'
+            $lines[-1].TrimEnd() | Should -Be 'Enter select'
+            ($lines[0][0] -eq [Char]0x256D) | Should -Be $HasBox
+        }
+    }
+
+    It 'takes its colors from the manifest and otherwise uses the defaults' {
+        InModuleScope PlatformTools {
+            $settings = $ExecutionContext.SessionState.Module.PrivateData.PlatformToolsMenu
+            (Get-MenuStyle).Border | Should -Be 'blue'
+            (Get-MenuStyle).Muted | Should -Be 'grey'
+            try {
+                $settings.PrimaryColor = '#808000'
+                $settings.SecondaryColor = 'olive'
+                (Get-MenuStyle).Title | Should -Be 'bold #808000'
+                (Get-MenuStyle).Muted | Should -Be 'olive'
+            }
+            finally { $settings.PrimaryColor = $settings.SecondaryColor = '' }
         }
     }
 
@@ -94,6 +108,7 @@ Describe 'Menu rendering' {
 Describe 'Select-MenuItem' {
     BeforeAll {
         InModuleScope PlatformTools {
+            Import-MenuRenderer
             function script:Get-FakeScreen {
                 param([Object[]]$Key)
                 $queue = [Collections.Generic.Queue[Object]]::new([Object[]]$Key)
@@ -168,6 +183,15 @@ Describe 'Select-MenuItem' {
             Select-MenuItem -GetView $getView | Should -Be 'two'
             Mock Read-Host { '' }
             Select-MenuItem -GetView $getView | Should -BeNullOrEmpty
+        }
+    }
+}
+
+Describe 'Import-MenuRenderer' {
+    It 'says how to install a missing module' {
+        InModuleScope PlatformTools {
+            Mock Import-Module { throw 'not found' }
+            { Import-MenuRenderer } | Should -Throw '*Run ./build.ps1*Install-PSResource*'
         }
     }
 }

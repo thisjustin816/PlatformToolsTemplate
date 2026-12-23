@@ -12,9 +12,14 @@ function Open-MenuScreen {
 
     $Screen.CtrlC = [Console]::TreatControlCAsInput
     $Screen.Encoding = [Console]::OutputEncoding
-    [Console]::TreatControlCAsInput = $true
     # A Windows console can start in a code page without the box characters.
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    try { Import-MenuRenderer }
+    catch {
+        [Console]::OutputEncoding = $Screen.Encoding
+        throw
+    }
+    [Console]::TreatControlCAsInput = $true
     & $Screen.Write "`e[?1049h`e[?25l"
     $Screen.IsOpen = $true
 }

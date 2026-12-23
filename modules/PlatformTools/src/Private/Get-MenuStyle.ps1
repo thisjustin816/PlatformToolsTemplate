@@ -1,24 +1,27 @@
 <#
 .SYNOPSIS
-Returns the escape sequences for the menu's text styles.
+Returns the Spectre Console style of each part of the menu.
 
 .DESCRIPTION
-Uses the terminal's own palette, so the menu follows its light or dark theme. Returns nothing for
-every style when NO_COLOR is set.
+PrimaryColor and SecondaryColor come from PrivateData.PlatformToolsMenu in this module's manifest.
+Without them the menu uses PwshSpectreConsole's own defaults, blue and grey. The colors of states keep
+their usual meaning.
 #>
 function Get-MenuStyle {
     [CmdletBinding()]
     [OutputType([Collections.Hashtable])]
     param()
 
-    if ($env:NO_COLOR) { return @{} }
+    $settings = $ExecutionContext.SessionState.Module.PrivateData.PlatformToolsMenu
+    $primary = $settings.PrimaryColor ? $settings.PrimaryColor : 'blue'
+    $secondary = $settings.SecondaryColor ? $settings.SecondaryColor : 'grey'
     @{
-        Border   = $PSStyle.Foreground.Blue
-        Title    = $PSStyle.Bold + $PSStyle.Foreground.Cyan
-        Selected = $PSStyle.Bold + $PSStyle.Foreground.Cyan
-        Muted    = $PSStyle.Foreground.BrightBlack
-        Good     = $PSStyle.Foreground.Green
-        Busy     = $PSStyle.Foreground.Yellow
-        Bad      = $PSStyle.Foreground.Red
+        Border   = $primary
+        Title    = "bold $primary"
+        Selected = "bold $primary"
+        Muted    = $secondary
+        Good     = 'green'
+        Busy     = 'yellow'
+        Bad      = 'red'
     }
 }
