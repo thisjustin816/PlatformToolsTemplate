@@ -37,6 +37,7 @@ while (`$true) {
         $command = "Import-Module PlatformTools; Start-PltfProduct -Product shop -ConfigRoot '$TestDrive' " +
         '-Background -Confirm:$false'
         $output = & pwsh -NoProfile -Command $command *>&1 | Out-String
+        if ($LASTEXITCODE) { throw "The background run did not start. $output" }
     }
 
     AfterAll {
@@ -45,7 +46,7 @@ while (`$true) {
     }
 
     It 'keeps the service running after the starting process has ended' {
-        Invoke-RestMethod -Uri $url -TimeoutSec 10 | Should -Be 'hello' -Because $output
+        Invoke-RestMethod -Uri $url -TimeoutSec 10 | Should -Be 'hello'
         $status = Get-PltfProductStatus -Product shop -ConfigRoot $TestDrive
         ($status | Where-Object Component -EQ 'web').State | Should -Be 'running'
     }
@@ -55,7 +56,8 @@ while (`$true) {
     }
 
     It 'refuses a second background run' {
-        { Start-PltfProduct -Product shop -ConfigRoot $TestDrive -Background -Confirm:$false } | Should -Throw
+        { Start-PltfProduct -Product shop -ConfigRoot $TestDrive -Background -Confirm:$false } |
+            Should -Throw '*already running*'
     }
 
     It 'stops the service from another process' {
