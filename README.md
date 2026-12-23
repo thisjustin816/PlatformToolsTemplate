@@ -17,7 +17,8 @@ See [docs/design.md](docs/design.md) for the model and extension points.
 - Docker, for local resources
 - The `aws` or `az` CLI, for products that use that cloud
 
-`build.ps1` installs JBUtils, PSModuleUtils and Pester for the current user when they are missing.
+`build.ps1` installs JBUtils, PSModuleUtils, PwshSpectreConsole and Pester for the current user when they
+are missing.
 
 ## Use the template
 
@@ -30,6 +31,8 @@ See [docs/design.md](docs/design.md) for the model and extension points.
 
 3. Replace `config/products/example.psd1` and `examples/` with your products.
 4. Add stack providers for your toolchains next to `PlatformTools.Provider.Command`.
+5. To give the menu your colors, set `PrimaryColor` and `SecondaryColor` in
+   `modules/PlatformTools/src/PlatformTools.psd1`.
 
 ## Try the example
 
@@ -38,9 +41,20 @@ See [docs/design.md](docs/design.md) for the model and extension points.
 Start-PltfProduct -Product example
 ```
 
-`Start-PltfProduct` starts a Postgres container and the two example services, then streams their
-output until Ctrl-C. `http://127.0.0.1:3101/` reports what the orders service received from its
-dependencies. Stopping removes the container.
+`init.ps1` also reports whether this machine has what the product needs. `Start-PltfProduct` starts a
+Postgres container and the two example services, then streams their output until Ctrl-C.
+`http://127.0.0.1:3101/` reports what the orders service received from its dependencies. Stopping removes
+the container.
+
+Or open the menu, which starts services in the background, shows their state and logs, and runs builds
+and tests:
+
+```powershell
+./menu.ps1
+```
+
+It opens the last product used with its last profile. Services keep running after you quit the menu or
+close the terminal.
 
 Preview any run without starting it:
 
@@ -55,8 +69,12 @@ Start-PltfProduct -Product example -ProfileName hybrid -WhatIf -AsJson
 | `Initialize-PltfWorkspace` | Clone the product's missing repositories |
 | `Invoke-PltfBuild`, `Invoke-PltfTest` | Build or test services through their stack providers |
 | `Start-PltfProduct` | Run the product with a profile, `-Local` and `-Cloud` overrides |
-| `Get-PltfProductStatus` | List the product's running local resources |
-| `Stop-PltfProduct` | Remove the product's local resources |
+| `Start-PltfProduct -Background` | Run it in the background, so it outlives the terminal |
+| `Get-PltfProductStatus` | List background services and local resources |
+| `Get-PltfLog` | Show or follow the log of a background run or one of its services |
+| `Stop-PltfProduct` | Stop the background run and remove the product's local resources |
+| `Get-PltfSetupStatus` | Report missing repositories and programs without changing anything |
+| `Show-PltfMenu` | Open the menu |
 
 ## Develop
 
@@ -65,7 +83,9 @@ Start-PltfProduct -Product example -ProfileName hybrid -WhatIf -AsJson
 ```
 
 Builds every module into `out/`, fails on any analyzer finding, and runs all tests. The end-to-end
-test needs Docker and is skipped without it. CI runs the same script on Linux, Windows and macOS.
+test with a database needs Docker and is skipped without it. CI runs the same script on Linux, Windows
+and macOS, then sets the version and releases each change merged to `main`; see
+[docs/releases.md](docs/releases.md).
 
 ## License
 

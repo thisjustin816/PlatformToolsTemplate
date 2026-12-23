@@ -44,11 +44,19 @@ Stops the run when cancelled, for callers other than an interactive console.
 .PARAMETER KeepResources
 Leaves local resources running after the run for the next one. Stop-PltfProduct removes them.
 
+.PARAMETER Background
+Runs the product in a separate process that keeps running after this terminal closes. Returns the
+status of its services once they have started. Use Get-PltfProductStatus, Get-PltfLog and
+Stop-PltfProduct to follow and stop it.
+
 .PARAMETER AsJson
-With -WhatIf, returns the plan as JSON.
+With -WhatIf, returns the plan as JSON. With -Background, returns the status as JSON.
 
 .EXAMPLE
 Start-PltfProduct -Product example
+
+.EXAMPLE
+Start-PltfProduct -Product example -Background
 
 .EXAMPLE
 Start-PltfProduct -Product example -ProfileName hybrid -Local orders -WhatIf -AsJson
@@ -79,6 +87,8 @@ function Start-PltfProduct {
 
         [Switch]$KeepResources,
 
+        [Switch]$Background,
+
         [Switch]$AsJson
     )
 
@@ -94,105 +104,23 @@ function Start-PltfProduct {
         return
     }
 
-    $provided = @{}
-    $sessions = @{}
-    $resources = [Collections.Generic.List[PSCustomObject]]::new()
-    $services = [Collections.Generic.List[Collections.IDictionary]]::new()
-    $stop = [Threading.CancellationTokenSource]::CreateLinkedTokenSource($CancellationToken)
-    try {
-        foreach ($step in $plan) {
-            $context = @{ product = $definition.Name; environment = $step.Environment }
-            if ($step.Mode -eq 'cloud') {
-                $provided[$step.Component] = Resolve-CloudProvide `
-                    -Product $definition -Step $step -Context $context -Sessions $sessions
-                Write-RunMessage "Using $($step.Component) from $($step.Environment) through $($step.Using)."
-                continue
-            }
-
-            if ($step.Kind -eq 'resource') {
-                $extension = Find-PltfExtension -Kind Local -Name $step.Using
-                $resources.Add([PSCustomObject]@{ Module = $extension.Name; Component = $step.Component })
-                $provided[$step.Component] = & "$($extension.Name)\Start-LocalResource" `
-                    -Product $definition.Name -Component $step.Component -Binding $step.Binding
-                Write-RunMessage "Started $($step.Component) through $($step.Using)."
-                continue
-            }
-
-            $inputs = @{}
-            foreach ($dependency in $step.DependsOn) {
-                foreach ($entry in $provided[$dependency].GetEnumerator()) { $inputs[$entry.Key] = $entry.Value }
-            }
-            $bindingEnvironment = Expand-PltfText -InputObject ($step.Binding.Environment ?? @{}) -Values $context
-            foreach ($entry in $bindingEnvironment.GetEnumerator()) {
-                $inputs[$entry.Key] = $entry.Value
-            }
-            $provider = Find-PltfExtension -Kind Provider -Name $step.Using
-            $directory = Resolve-ComponentDirectory `
-                -Product $definition -WorkspaceRoot $WorkspaceRoot -Component $step.Component
-            $command = & "$($provider.Name)\Get-ProviderRunCommand" `
-                -Component $definition.Components[$step.Component] -Binding $step.Binding -WorkingDirectory $directory
-            $runCommand = $command
-            $runEnvironment = New-PltfEnvironment -Values $inputs -PassThrough $definition.PassThrough
-            $runToken = $stop.Token
-            $job = Start-ThreadJob -Name $step.Component -ScriptBlock {
-                Import-Module -Name JBUtils -MinimumVersion 1.12.1 -ErrorAction Stop
-                $token = $using:runToken
-                $run = $using:runCommand
-                try {
-                    Invoke-NativeCommand `
-                        -FilePath $run.FilePath `
-                        -ArgumentList $run.ArgumentList `
-                        -WorkingDirectory $run.WorkingDirectory `
-                        -ExactEnvironment $using:runEnvironment `
-                        -CancellationToken $token `
-                        -FailureMessage "'$($run.FilePath)' stopped."
-                }
-                catch {
-                    # Cancellation is how every run ends, so only an exit before it is a failure.
-                    if (-not $token.IsCancellationRequested) { throw }
-                }
-            }
-            $service = @{ Name = $step.Component; Job = $job; Buffer = [Text.StringBuilder]::new() }
-            $services.Add($service)
-            if ($step.Binding.Port) {
-                Wait-ServicePort -Service $service -Port $step.Binding.Port -CancellationToken $stop.Token
-                $context.port = $step.Binding.Port
-            }
-            $provided[$step.Component] = Expand-PltfText -InputObject ($step.Binding.Provides ?? @{}) -Values $context
-            Write-RunMessage "Started $($step.Component) through $($step.Using)."
-        }
-
-        Write-RunMessage 'Running. Press Ctrl-C to stop.'
-        while (-not $stop.IsCancellationRequested) {
-            foreach ($service in $services) {
-                Write-ServiceOutput -Service $service
-                if ($service.Job.State -in @('Completed', 'Failed', 'Stopped')) {
-                    throw "Service '$($service.Name)' exited, so the run is stopping."
-                }
-            }
-            Start-Sleep -Milliseconds 200
-        }
+    $current = Get-RunRecord -Product $definition.Name
+    if ($current.State -in @('starting', 'running')) {
+        throw "'$($definition.Name)' is already running in the background. Stop it with Stop-PltfProduct first."
     }
-    finally {
-        $stop.Cancel()
-        foreach ($service in $services) {
-            $null = Wait-Job -Job $service.Job -Timeout 15
-            Write-ServiceOutput -Service $service -Flush
-            Remove-Job -Job $service.Job -Force
+    if ($Background) {
+        $request = $planParameters + @{
+            ConfigRoot    = $definition.ConfigRoot
+            WorkspaceRoot = Resolve-ComponentDirectory -Product $definition -WorkspaceRoot $WorkspaceRoot
+            KeepResources = [Boolean]$KeepResources
         }
-        if (-not $KeepResources) {
-            for ($index = $resources.Count - 1; $index -ge 0; $index--) {
-                $resource = $resources[$index]
-                try {
-                    & "$($resource.Module)\Stop-LocalResource" `
-                        -Product $definition.Name -Component $resource.Component -Confirm:$false
-                }
-                catch {
-                    $failure = $_
-                    Write-Warning -Message "Could not stop $($resource.Component): $($failure.Exception.Message)"
-                }
-            }
-        }
-        $stop.Dispose()
+        Start-BackgroundRun -Product $definition.Name -Plan $plan -Request $request
+        return Get-PltfProductStatus -Product $definition.Name -ConfigRoot $definition.ConfigRoot -AsJson:$AsJson
     }
+    Invoke-ProductRun `
+        -Product $definition `
+        -Plan $plan `
+        -WorkspaceRoot $WorkspaceRoot `
+        -CancellationToken $CancellationToken `
+        -KeepResources:$KeepResources
 }

@@ -51,7 +51,8 @@ Strings can use `{environment}` and `{product}`. An unknown placeholder is an er
 ## Layout
 
 ```text
-init.ps1                        Builds the modules and prepares a product's workspace
+init.ps1                        Builds the modules, prepares a product's workspace and checks the machine
+menu.ps1                        Opens the menu for the last product used
 build.ps1                       Installs build dependencies, builds, analyzes and tests every module
 modules/PlatformTools/          Entry module: workspace, build, test and run commands
 modules/PlatformTools.Core/     Configuration, validation, run plans, placeholders, child environments
@@ -62,9 +63,10 @@ modules/PlatformTools.Azure/    Azure binding: session check, App Configuration 
 config/products/example.psd1    Example product: two services and a database, all bindings shown
 examples/                       The example product's services
 tests/                          End-to-end and template identity tests
-template.psd1                   Template identity: module name and command prefix
+template.psd1                   Template identity and release line
 tools/Set-TemplateIdentity.ps1  Renames the identity throughout a copy
-.github/workflows/ci.yml        Runs build.ps1 on Linux, Windows and macOS
+tools/Get-ReleaseVersion.ps1    Works out the version CI gives a commit
+.github/workflows/ci.yml        Runs build.ps1 on Linux, Windows and macOS, then releases main
 ```
 
 Each module keeps the `src/Public`, `src/Private` and `tests` layout that `Build-PSModule` from
@@ -78,9 +80,9 @@ maintain.
 
 | Kind | Module name | Manifest key | Functions |
 | --- | --- | --- | --- |
-| Stack provider | `PlatformTools.Provider.<Name>` | `PlatformToolsProvider.Stack` | `Invoke-ProviderBuild`, `Invoke-ProviderTest`, `Get-ProviderRunCommand` |
-| Local binding | `PlatformTools.Local.<Name>` | `PlatformToolsLocal.Name` | `Start-LocalResource`, `Get-LocalResourceStatus`, `Stop-LocalResource` |
-| Cloud binding | `PlatformTools.<Cloud>` | `PlatformToolsCloud.Name` | `Assert-CloudSession`, `Resolve-CloudValue` |
+| Stack provider | `PlatformTools.Provider.<Name>` | `PlatformToolsProvider.Stack` | `Get-RequirementStatus`, `Invoke-ProviderBuild`, `Invoke-ProviderTest`, `Get-ProviderRunCommand` |
+| Local binding | `PlatformTools.Local.<Name>` | `PlatformToolsLocal.Name` | `Get-RequirementStatus`, `Start-LocalResource`, `Get-LocalResourceStatus`, `Stop-LocalResource` |
+| Cloud binding | `PlatformTools.<Cloud>` | `PlatformToolsCloud.Name` | `Get-RequirementStatus`, `Assert-CloudSession`, `Resolve-CloudValue` |
 
 Modules of the same kind share function names and are called module-qualified. Adding a stack,
 emulator or cloud means adding one module.
@@ -97,8 +99,10 @@ bindings read them from there. The template never reads Terraform state. Cloud m
 
 ## Commands
 
-The entry module exports `Initialize-PltfWorkspace`, `Invoke-PltfBuild`, `Invoke-PltfTest`,
-`Start-PltfProduct`, `Get-PltfProductStatus` and `Stop-PltfProduct`.
+The main commands of the entry module are `Initialize-PltfWorkspace`, `Invoke-PltfBuild`,
+`Invoke-PltfTest`, `Start-PltfProduct`, `Get-PltfProductStatus` and `Stop-PltfProduct`.
+`Get-PltfSetupStatus` reports whether a machine is ready, `Get-PltfLog` shows a background run's logs and
+`Show-PltfMenu` opens the menu.
 
 - Commands that change something support `-WhatIf`. `Start-PltfProduct -WhatIf` returns the run plan,
   with `-AsJson` for agents and CI.
@@ -106,9 +110,48 @@ The entry module exports `Initialize-PltfWorkspace`, `Invoke-PltfBuild`, `Invoke
 - Native tools run through `Invoke-NativeCommand` and `Invoke-NativeProtocol` from JBUtils. A local
   service gets an exact environment: the operating system variables it needs, `PassThrough` names and
   its dependency values. Other variables in the caller, such as credentials, stay out.
-- `Start-PltfProduct` runs until Ctrl-C, cancellation or a service exit, then stops its services and
-  removes the containers it started. `-KeepResources` leaves containers for the next run, and
-  `Stop-PltfProduct` removes them.
+- `Start-PltfProduct` without `-Background` runs until Ctrl-C, cancellation or a service exit, then stops
+  its services and removes the containers it started. `-KeepResources` leaves containers for the next
+  run, and `Stop-PltfProduct` removes them.
+
+## Background runs and the menu
+
+`Start-PltfProduct -Background` starts a separate PowerShell process, the host, which works through the
+same plan as a foreground run and outlives the terminal. One background run per product can be active.
+The host resolves cloud values itself, so none are passed to it or written down.
+On Windows, a terminal or CI agent can hold its processes in a job that they cannot leave. A background
+start fails there with that explanation, because the services would stop with the terminal.
+
+Runs and the menu keep files in the user's local application data directory, or in
+`PLATFORMTOOLS_STATE` when it is set:
+
+```text
+menu.json               Last product, and each product's profile, workspace and build target
+<product>/run.json      The background run's request, host process and service states
+<product>/logs/         run.log and one log per service, replaced by the next background run
+<product>/history/      Output of the last 20 actions started from the menu
+```
+
+The host is identified by its process ID and start time, so a record left by a crash or restart shows as
+`exited`. `Stop-PltfProduct` stops the host with everything it started, then removes the product's local
+resources.
+
+The menu draws on the terminal's alternate screen. `Format-MenuFrame` lays out a view with
+[PwshSpectreConsole](https://pwshspectreconsole.com) and returns rows that fit the window, and
+`Get-FrameUpdate` writes only the rows that changed, because Spectre Console's live display writes them
+all. Both are plain functions of their input, which is how the tests cover them. Set the menu's
+`PrimaryColor` and `SecondaryColor` in `PrivateData.PlatformToolsMenu` of `PlatformTools.psd1`; when they
+are empty it uses PwshSpectreConsole's defaults. `NO_COLOR` turns colors off.
+
+Status is read by a thread job, so a slow Docker never blocks a key. Actions run in their own process
+with their output in a log. Where the terminal cannot redraw in place, the same choices are offered as
+numbered prompts.
+
+## Setup checks
+
+`Get-PltfSetupStatus` checks the product's repositories and asks each extension it uses for
+`Get-RequirementStatus`. `init.ps1 -AsJson` writes that report as its only output and exits with 0 when
+ready, 2 when something needs doing and 1 on an error. Cloud CLIs are reported as not required.
 
 ## Identity
 
@@ -120,7 +163,8 @@ later.
 
 ## Dependencies
 
-- JBUtils: native command execution and environment isolation.
+- JBUtils: native command execution, environment isolation and detached processes.
+- PwshSpectreConsole: menu layout and colors. Only the menu loads it.
 - PSModuleUtils: module build, analyzer and test runs.
 - Pester for tests, Docker for local resources, and the `aws` or `az` CLI when a product uses that
   cloud.
@@ -129,11 +173,12 @@ later.
 
 Module tests cover configuration, run plans, placeholders, environments and each extension, with
 cloud and Docker CLI calls mocked. The end-to-end test runs the example product's `local` profile
-with the Command provider and a Docker database, and skips when Docker is unavailable. CI runs every
+with the Command provider and a Docker database, and skips when Docker is unavailable. A second one
+starts a service in the background from one process and stops it from another, without Docker. CI runs every
 test on Linux, Windows and macOS; only the Linux runner has Docker. Live cloud checks are left to
 each copy, against its own accounts.
 
 ## Not in scope
 
-Cloud deployment and image publishing, toolchain providers beyond the example, background runs and a
-product catalog service. Each is added in a copy when a team needs it.
+Cloud deployment and image publishing, toolchain providers beyond the example and a product catalog
+service. Each is added in a copy when a team needs it.

@@ -13,7 +13,7 @@
     VariablesToExport    = @()
     AliasesToExport      = @()
     RequiredModules      = @(
-        @{ ModuleName = 'JBUtils'; ModuleVersion = '1.12.1' }
+        @{ ModuleName = 'JBUtils'; ModuleVersion = '1.15.0' }
     )
     PrivateData          = @{
         PSData = @{

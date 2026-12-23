@@ -5,7 +5,7 @@ Clones a product's missing repositories into its workspace.
 .DESCRIPTION
 Repositories with a Url are cloned under the workspace root when their directory is missing.
 Repositories with a Path are checked only. Present directories are left alone, so the command can
-run again at any time. Use -WhatIf to see what would be cloned.
+run again at any time. The menu opens this product and workspace next time. Use -WhatIf to see what would be cloned.
 
 .PARAMETER Product
 Product name.
@@ -32,6 +32,10 @@ function Initialize-PltfWorkspace {
     )
 
     $definition = Get-PltfProduct -Name $Product -ConfigRoot $ConfigRoot
+    if (-not $WhatIfPreference) {
+        $root = Resolve-ComponentDirectory -Product $definition -WorkspaceRoot $WorkspaceRoot
+        Save-MenuChoice -Product $definition.Name -Choice @{ WorkspaceRoot = $root }
+    }
     foreach ($repository in $definition.Repositories.GetEnumerator() | Sort-Object -Property Key) {
         $directory = Resolve-ComponentDirectory `
             -Product $definition -WorkspaceRoot $WorkspaceRoot -Repository $repository.Key
