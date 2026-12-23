@@ -24,3 +24,33 @@ jobs:
       - name: Build and test
         shell: pwsh
         run: ./build.ps1
+
+  # Tags the merged commit with the next version and attaches modules built with that version.
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # One release at a time, so two merges cannot pick the same version.
+    concurrency: release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = ./tools/Get-ReleaseVersion.ps1
+          if ($version.IsReleased) {
+              "This commit is already released as $($version.Tag)."
+              return
+          }
+          ./build.ps1 -SkipTests -ModuleVersion $version.Version
+          Compress-Archive -Path (Join-Path 'out' '*') -DestinationPath 'modules.zip'
+          gh release create $version.Tag 'modules.zip' --target $env:GITHUB_SHA --generate-notes
