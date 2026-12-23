@@ -53,7 +53,14 @@ function Start-BackgroundRun {
             -Confirm:$false
     }
     catch {
+        $failure = $_
         Remove-Item -LiteralPath $recordPath -Force
+        $reason = $failure.Exception.GetBaseException()
+        # Windows denies access when the terminal belongs to a job that its processes cannot leave.
+        if ($IsWindows -and $reason -is [ComponentModel.Win32Exception] -and $reason.NativeErrorCode -eq 5) {
+            throw 'This terminal stops everything it started when it closes. Use another terminal, or start ' +
+            'the product without -Background.'
+        }
         throw
     }
 

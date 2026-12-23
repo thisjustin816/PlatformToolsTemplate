@@ -34,10 +34,29 @@ while (`$true) {
 }
 "@
         # Another process starts the run, so this one shows that it outlives its starter.
-        $command = "Import-Module PlatformTools; Start-PltfProduct -Product shop -ConfigRoot '$TestDrive' " +
-        '-Background -Confirm:$false'
-        $output = & pwsh -NoProfile -Command $command *>&1 | Out-String
-        if ($LASTEXITCODE) { throw "The background run did not start. $output" }
+        $starter = Join-Path $TestDrive 'start.ps1'
+        $output = Join-Path $TestDrive 'start.log'
+        Set-Content -LiteralPath $starter -Value @"
+`$env:PSModulePath = '$env:PSModulePath'
+`$env:PLATFORMTOOLS_STATE = '$env:PLATFORMTOOLS_STATE'
+try {
+    Import-Module -Name PlatformTools
+    Start-PltfProduct -Product shop -ConfigRoot '$TestDrive' -Background -Confirm:`$false *> '$output'
+}
+catch { `$_ | Out-String | Add-Content -LiteralPath '$output' }
+"@
+        $program = [Environment]::ProcessPath
+        if ($IsWindows) {
+            # CI runners hold their processes in a job that nothing can leave. WMI starts one outside it.
+            $commandLine = "`"$program`" -NoProfile -File `"$starter`""
+            $process = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+                CommandLine = $commandLine
+            }
+            Wait-Process -Id $process.ProcessId -Timeout 90 -ErrorAction Ignore
+        }
+        else { & $program -NoProfile -File $starter }
+        $run = Get-PltfProductStatus -Product shop -ConfigRoot $TestDrive
+        if (-not $run) { throw "The background run did not start. $(Get-Content -LiteralPath $output -Raw)" }
     }
 
     AfterAll {

@@ -119,6 +119,8 @@ The main commands of the entry module are `Initialize-PltfWorkspace`, `Invoke-Pl
 `Start-PltfProduct -Background` starts a separate PowerShell process, the host, which works through the
 same plan as a foreground run and outlives the terminal. One background run per product can be active.
 The host resolves cloud values itself, so none are passed to it or written down.
+On Windows, a terminal or CI agent can hold its processes in a job that they cannot leave. A background
+start fails there with that explanation, because the services would stop with the terminal.
 
 Runs and the menu keep files in the user's local application data directory, or in
 `PLATFORMTOOLS_STATE` when it is set:
